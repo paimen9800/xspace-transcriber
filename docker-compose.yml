@@ -1,0 +1,105 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: xspace-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-xspace}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-xspace_password}
+      POSTGRES_DB: ${POSTGRES_DB:-xspace_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-xspace}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: xspace-redis
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: xspace-backend
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - REDIS_URL=redis://redis:6379/0
+      - POSTGRES_USER=${POSTGRES_USER:-xspace}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-xspace_password}
+      - POSTGRES_DB=${POSTGRES_DB:-xspace_db}
+      - POSTGRES_HOST=postgres
+      - FILE_STORAGE_PATH=/data/files
+      - TWITTER_COOKIE_FILE=/data/twitter_cookies.txt
+    volumes:
+      - ./data/files:/data/files
+      - ./data/twitter_cookies.txt:/data/twitter_cookies.txt
+      - ./data/gemini_api_key.txt:/data/gemini_api_key.txt
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Celery Worker
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: xspace-worker
+    command: celery -A app.core.celery_app worker --loglevel=info --concurrency=2
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - REDIS_URL=redis://redis:6379/0
+      - POSTGRES_USER=${POSTGRES_USER:-xspace}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-xspace_password}
+      - POSTGRES_DB=${POSTGRES_DB:-xspace_db}
+      - POSTGRES_HOST=postgres
+      - FILE_STORAGE_PATH=/data/files
+      - TWITTER_COOKIE_FILE=/data/twitter_cookies.txt
+    volumes:
+      - ./data/files:/data/files
+      - ./data/twitter_cookies.txt:/data/twitter_cookies.txt
+      - ./data/gemini_api_key.txt:/data/gemini_api_key.txt
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: xspace-frontend
+    ports:
+      - "3002:3000"
+    depends_on:
+      - backend
+    environment:
+      - NEXT_PUBLIC_API_URL=/api
+
+volumes:
+  postgres_data:
+  redis_data:
