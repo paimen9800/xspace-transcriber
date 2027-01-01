@@ -5,7 +5,7 @@ pydantic-settings==2.1.0
 celery==5.3.6
 redis==5.0.1
 google-generativeai==0.8.3
-python-multipart==0.0.6
+python-multipart==0.0.31
 aiofiles==23.2.1
 httpx==0.26.0
 beautifulsoup4==4.12.3
